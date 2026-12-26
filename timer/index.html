@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Робочий таймер</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0b0c0e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Таймер">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<style>
+:root{color-scheme:dark;--bg:#0b0c0e;--surf:#14171b;--ink:#e8eaed;--dim:#8f959e;--line:#272c33;--acc:#5a9cf8;--warn:#f0908a}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{background:var(--bg);-webkit-text-size-adjust:100%}
+body{margin:0;color:var(--ink);font:17px/1.4 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;touch-action:manipulation}
+#app{max-width:520px;min-height:100dvh;margin:0 auto;display:flex;flex-direction:column;gap:12px;
+ padding:calc(env(safe-area-inset-top) + 16px) 16px 0}
+h1{font-size:25px;font-weight:600;margin:0}
+.row{display:flex;gap:8px;align-items:center}.row>.grow,.even>*{flex:1;min-width:0}
+.wrap{display:flex;flex-wrap:wrap;gap:8px}
+.dim{color:var(--dim)}.small{font-size:15px}.cap{font-size:13px;letter-spacing:.05em;color:var(--dim)}
+.center{text-align:center}.warn{color:var(--warn)}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--c)}
+.clock{font-size:86px;font-weight:200;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.clock.off{color:var(--dim)}
+button{font:inherit;color:var(--ink);background:var(--surf);border:1px solid var(--line);border-radius:14px;min-height:50px;padding:8px 14px;touch-action:manipulation}
+button:active{filter:brightness(1.35)}button:disabled{opacity:.4}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.tint{background:color-mix(in srgb,var(--c,var(--acc)) 24%,var(--bg));border-color:color-mix(in srgb,var(--c,var(--acc)) 60%,var(--bg))}
+.big{min-height:78px;font-size:20px}.mid{min-height:62px;font-size:18px}
+.mini{min-height:44px;font-size:15px;padding:6px 12px}
+.chip{min-height:46px;color:var(--c);overflow-wrap:anywhere}.chip.tint{color:var(--ink)}
+.chip::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:currentColor;margin-right:8px;vertical-align:2px}
+.chip.all::before{display:none}
+.card{background:var(--surf);border-radius:14px;padding:10px 12px;display:flex;gap:12px;align-items:center}
+.bar{width:4px;align-self:stretch;border-radius:3px;background:var(--c)}
+.list{display:flex;flex-direction:column;gap:8px;flex:1}
+.foot{position:sticky;bottom:0;background:linear-gradient(transparent,var(--bg) 14px);padding:14px 0 calc(env(safe-area-inset-bottom) + 14px);display:flex;flex-direction:column;gap:8px}
+input,textarea{font:inherit;font-size:18px;color:var(--ink);background:var(--surf);border:1px solid var(--line);border-radius:12px;height:50px;padding:0 12px;width:100%;min-width:0;-webkit-appearance:none;appearance:none}
+input::-webkit-date-and-time-value{text-align:left}
+input:focus,textarea:focus{outline:none;border-color:var(--acc)}
+textarea{height:120px;padding:10px 12px;font-size:16px}
+.field{display:grid;grid-template-columns:76px 54px 1fr 54px;gap:8px;align-items:center}
+.field.plain{grid-template-columns:76px 1fr}
+.field button{padding:0}
+.sw{flex:1;min-width:0;padding:0;background:var(--c);border:4px solid var(--c)}.sw.on{border-color:var(--ink)}
+pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.55 inherit;font-family:inherit;background:var(--surf);border-radius:14px;padding:12px 14px;flex:1;-webkit-user-select:text;user-select:text}
+.total{font-size:36px;font-weight:500;text-align:center}
+.danger{color:var(--warn)}
+.msg{min-height:22px}
+.shade{position:fixed;inset:0;background:#000a;display:grid;place-items:center;padding:20px;z-index:9}
+.sheet{background:var(--surf);border:1px solid var(--line);border-radius:20px;padding:22px;width:100%;max-width:400px;display:grid;gap:20px;font-size:19px;text-align:center}
+.tip{background:var(--surf);border:1px solid var(--line);border-radius:14px;padding:12px 14px;font-size:15px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+"use strict";
+// ---------- Математика. Час = цілі хвилини за місцевим годинником ----------
+// Зміна: {job, start, end (-1 = триває), pause (хв), pause_from (-1 = не на обіді), breaks [[від, до]]}
+const DAY = 1440, WD = ["нд","пн","вт","ср","чт","пт","сб"];
+const MONTHS = ["січень","лютий","березень","квітень","травень","червень","липень","серпень","вересень","жовтень","листопад","грудень"];
+const p2 = n => String(n).padStart(2, "0");
+const D = m => new Date(m * 60000);
+function nowMin() {
+  const d = new Date();
+  return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes()) / 60000;
+}
+const dayOf = m => m - m % DAY;
+const dateShort = m => p2(D(m).getUTCDate()) + "." + p2(D(m).getUTCMonth() + 1);
+const dateStr = m => dateShort(m) + "." + D(m).getUTCFullYear();
+const iso = m => D(m).toISOString().slice(0, 10);
+const weekday = m => WD[D(m).getUTCDay()];
+const timeStr = m => p2(Math.floor(m / 60) % 24) + ":" + p2(m % 60);
+const dur = m => Math.floor(m / 60) + ":" + p2(m % 60);
+const hours = m => Math.floor(m / 60) + " год " + p2(m % 60) + " хв";
+const monthStart = (m, k = 0) => Date.UTC(D(m).getUTCFullYear(), D(m).getUTCMonth() + k, 1) / 60000;
+const parseDate = s => { const x = /^\d{4}-\d\d-\d\d$/.test(s) ? Date.parse(s + "T00:00:00Z") : NaN; return x > 0 ? x / 60000 : -1; };
+const parseTime = s => { const x = /^(\d\d):(\d\d)/.exec(s); return x ? x[1] * 60 + +x[2] : -1; };
+
+const newShift = (start, job) => ({ job, start, end: -1, pause: 0, pause_from: -1, breaks: [] });
+const lastEvent = s => Math.max(s.start, s.pause_from, ...s.breaks.map(b => b[1]));
+function beginBreak(s, now) { s.pause_from = Math.max(now, lastEvent(s)); }
+function endBreak(s, now) {
+  const to = Math.max(now, s.pause_from);
+  if (to > s.pause_from) { s.pause += to - s.pause_from; s.breaks.push([s.pause_from, to]); }
+  s.pause_from = -1;
+}
+function finish(s, now) { if (s.pause_from >= 0) endBreak(s, now); s.end = Math.max(now, lastEvent(s)); }
+function worked(s, now) {
+  const to = s.end >= 0 ? s.end : s.pause_from >= 0 ? s.pause_from : now;
+  return Math.max(0, to - s.start - s.pause);
+}
+const overlaps = (s, start, end) => (s.end < 0 || start < s.end) && (end < 0 || s.start < end);
+
+function report(shifts, from, to, jobs, only) {
+  const name = id => jobs.find(j => j.id === id).name;
+  const mine = shifts.filter(s => s.start >= from && s.start < to + DAY && (only < 0 || s.job === only));
+  const list = mine.filter(s => s.end >= 0).sort((a, b) => a.start - b.start);
+  const day = new Map(), byJob = new Map();
+  let total = 0;
+  for (const s of list) {
+    const k = dayOf(s.start), w = worked(s), d = day.get(k) || [0, 0];
+    day.set(k, [d[0] + w, d[1] + 1]);
+    byJob.set(s.job, (byJob.get(s.job) || 0) + w);
+    total += w;
+  }
+  const out = [`Робочі години ${dateStr(from)} – ${dateStr(to)}`];
+  if (only >= 0) out.push(name(only));
+  out.push("");
+  list.forEach((s, i) => {
+    const k = dayOf(s.start);
+    let line = `${dateShort(s.start)} ${weekday(s.start)}  ${timeStr(s.start)}–${timeStr(s.end)}`;
+    if (s.pause > 0) {
+      const known = s.breaks.reduce((a, b) => a + b[1] - b[0], 0);
+      line += ", обід " + (known === s.pause ? s.breaks.map(b => timeStr(b[0]) + "–" + timeStr(b[1])).join(", ") : s.pause + " хв");
+    }
+    line += "  = " + dur(worked(s));
+    if (byJob.size > 1) line += `  (${name(s.job)})`;
+    out.push(line);
+    if ((i === list.length - 1 || dayOf(list[i + 1].start) !== k) && day.get(k)[1] > 1)
+      out.push(`${dateShort(k)} разом за день  = ${dur(day.get(k)[0])}`);
+  });
+  if (!list.length) out.push("Немає завершених змін");
+  out.push("");
+  if (byJob.size > 1) for (const j of jobs) if (byJob.has(j.id)) out.push(`${j.name}: ${hours(byJob.get(j.id))}`);
+  out.push("Днів: " + day.size, `Загалом: ${hours(total)} (${(total / 60).toFixed(2).replace(".", ",")} год)`);
+  return { text: out.join("\n"), total, open: mine.some(s => s.end < 0) };
+}
+
+// ---------- Збереження ----------
+const KEY = "work-timer", COLORS = ["#5a9cf8","#f0706a","#5cc98a","#e8b04e","#a98bf0","#4ec5d0","#ee86b7","#a5b0bd"];
+const fresh = () => ({ shifts: [], jobs: [{ id: 1, name: "Робота 1", color: COLORS[0] }, { id: 2, name: "Робота 2", color: COLORS[1] }], sel: 1 });
+let st = fresh(), canSave = true, note = "", noteTimer = 0;
+
+// Повертає перевірені дані або null
+function decode(text) {
+  try {
+    const r = JSON.parse(text), int = Number.isInteger;
+    const jobs = r.jobs.map(j => ({ id: j.id, name: String(j.name).slice(0, 24), color: COLORS.includes(j.color) ? j.color : COLORS[0] }));
+    if (!jobs.length || !jobs.every(j => int(j.id) && j.id > 0) || new Set(jobs.map(j => j.id)).size !== jobs.length) return null;
+    const has = id => jobs.some(j => j.id === id);
+    const shifts = r.shifts.map(s => ({ job: s.job, start: s.start, end: s.end, pause: s.pause, pause_from: s.pause_from, breaks: s.breaks.map(b => [b[0], b[1]]) }));
+    for (const s of shifts)
+      if (![s.start, s.end, s.pause, s.pause_from, ...s.breaks.flat()].every(int) || !has(s.job) || s.start <= 0 || s.pause < 0 ||
+          (s.end >= 0 && s.end < s.start + s.pause)) return null;
+    if (shifts.filter(s => s.end < 0).length > 1) return null;
+    shifts.sort((a, b) => a.start - b.start);
+    return { shifts, jobs, sel: has(r.sel) ? r.sel : jobs[0].id };
+  } catch { return null; }
+}
+function load() {
+  let main = null;
+  try {
+    main = localStorage.getItem(KEY);
+    if (main === null) { st = fresh(); return; }
+    const ok = decode(main);
+    if (ok) { st = ok; return; }
+    const bak = decode(localStorage.getItem(KEY + ".bak"));
+    if (bak) { st = bak; say("Записи відновлено з копії. Перевір останній.", true); return; }
+    canSave = false;
+    say("Записи пошкоджені. Нічого не перезаписую.", true);
+  } catch { canSave = false; say("Браузер не дає зберігати дані. Вийди з приватного режиму.", true); }
+}
+function save() {
+  if (!canSave) return false;
+  try {
+    st.shifts.sort((a, b) => a.start - b.start);
+    const text = JSON.stringify(st);
+    if (!decode(text)) return false;
+    const old = localStorage.getItem(KEY);
+    if (old && decode(old)) localStorage.setItem(KEY + ".bak", old);
+    localStorage.setItem(KEY, text);
+    return localStorage.getItem(KEY) === text;
+  } catch { return false; }
+}
+// Якщо запис не вдався, повертаємо все як було і кажемо про це
+function commit(change, okText) {
+  const before = structuredClone(st);
+  change();
+  const ok = save();
+  if (ok) say(okText); else { st = before; say("НЕ ЗБЕРЕЖЕНО! Перевір вільне місце на телефоні.", true); }
+  return ok;
+}
+function say(text, keep) {
+  note = text;
+  clearTimeout(noteTimer);
+  if (text && !keep) noteTimer = setTimeout(() => { note = ""; const m = document.querySelector(".msg"); if (m) m.textContent = ""; }, 6000);
+}
+const cur = () => st.shifts.find(s => s.end < 0);
+const jobOf = id => st.jobs.find(j => j.id === id);
+function clash(start, end, skip) {
+  const s = st.shifts.find(x => x !== skip && overlaps(x, start, end));
+  return s ? `Цей час уже зайнятий: «${jobOf(s.job).name}», ${dateShort(s.start)}, ${timeStr(s.start)}–${s.end < 0 ? "триває" : timeStr(s.end)}.` : "";
+}
+
+// ---------- Інтерфейс ----------
+const app = document.getElementById("app");
+function h(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) k === "c" ? e.style.setProperty("--c", v) : e[k] = v;
+  e.append(...kids.filter(k => k !== null && k !== undefined && k !== false));
+  return e;
+}
+const btn = (text, onclick, className = "", c) => h("button", { type: "button", textContent: text, onclick, className, ...(c ? { c } : {}) });
+let view = null; // null = головний екран
+function show(...kids) { app.replaceChildren(...kids.filter(Boolean)); }
+function openView(v) { if (!view) history.pushState({ page: 1 }, ""); view = v; v(); scrollTo(0, 0); }
+function closeView() { if (view) history.back(); }
+addEventListener("popstate", () => { closeSheet(); view = null; home(); scrollTo(0, 0); });
+
+let sheet = null;
+function closeSheet() { if (sheet) sheet.remove(); sheet = null; }
+function ask(text, yes, act) {
+  closeSheet();
+  sheet = h("div", { className: "shade" }, h("div", { className: "sheet", role: "dialog", ariaModal: "true" }, h("div", { textContent: text }),
+    h("div", { className: "row even" }, btn("Ні", closeSheet, "mid"), btn(yes, () => { closeSheet(); act(); }, "mid tint"))));
+  document.body.append(sheet);
+}
+function chips(picked, pick, all) {
+  const box = h("div", { className: "wrap" });
+  for (const j of st.jobs) box.append(btn(j.name, () => pick(j.id), "chip" + (j.id === picked ? " tint" : ""), j.color));
+  if (all) box.append(btn("Усі разом", () => pick(-1), "chip all" + (picked < 0 ? " tint" : ""), "#e8eaed"));
+  return box;
+}
+
+const standalone = () => navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+let shownMin = -1;
+function home() {
+  const now = nowMin(), c = cur(), job = jobOf(st.sel), here = c && c.job === st.sel;
+  shownMin = now;
+  const state = !here ? "НЕ НА ЗМІНІ" : c.pause_from >= 0 ? "ОБІД" : "НА ЗМІНІ";
+  let sub = `${weekday(now)}, ${dateStr(now)}`;
+  if (here) {
+    sub = c.pause_from >= 0 ? "Обід з " + timeStr(c.pause_from) : "Початок о " + timeStr(c.start);
+    if (c.pause) sub += ` · обід ${c.pause} хв`;
+    if (now - c.start > 960) sub = "Зміна триває понад 16 годин. Якщо її не закінчили вчасно, натисни «Редагувати».";
+  }
+  let main;
+  if (!c) main = [btn("Початок зміни", startShift, "big tint", job.color)];
+  else if (!here) main = [btn(`Триває «${jobOf(c.job).name}» →`, () => pickJob(c.job), "big tint", jobOf(c.job).color)];
+  else if (c.pause_from >= 0) main = [btn("Кінець обіду", toggleBreak, "big tint", job.color), btn("Кінець зміни", askFinish, "big")];
+  else main = [btn("Обід", toggleBreak, "big"), btn("Кінець зміни", askFinish, "big tint", job.color)];
+
+  const list = h("div", { className: "list" });
+  const mine = st.shifts.filter(s => s.job === st.sel).reverse();
+  if (!mine.length) list.append(h("div", { className: "dim small", textContent: "У цій секції поки порожньо. Натисни «Початок зміни», коли починаєш роботу, або додай зміну вручну." }));
+  let month = -1;
+  for (const s of mine) {
+    const m = monthStart(s.start);
+    if (m !== month) {
+      month = m;
+      const sum = mine.filter(x => x.end >= 0 && monthStart(x.start) === m).reduce((a, x) => a + worked(x), 0);
+      list.append(h("div", { className: "row dim small" }, h("span", { className: "grow", textContent: MONTHS[D(m).getUTCMonth()] + " " + D(m).getUTCFullYear() }), h("span", { textContent: dur(sum) })));
+    }
+    list.append(h("div", { className: "card" }, h("div", { className: "bar", c: job.color }),
+      h("div", { className: "grow", style: "flex:1;min-width:0" },
+        h("div", { textContent: `${dateShort(s.start)} ${weekday(s.start)}   ${timeStr(s.start)}–${s.end < 0 ? "триває" : timeStr(s.end)}` }),
+        h("div", { className: "dim small", textContent: (s.end < 0 ? "на зміні" : hours(worked(s))) + (s.pause ? ` · обід ${s.pause} хв` : "") })),
+      btn("Редагувати", () => openView(() => form(s)), "mini")));
+  }
+  show(
+    h("div", { className: "row" }, h("div", { className: "dot", c: job.color }), h("div", { className: "dim small", textContent: `${job.name} · ${state}` })),
+    h("div", { className: "clock" + (here ? "" : " off"), textContent: here ? dur(worked(c, now)) : "0:00" }),
+    h("div", { className: "dim", textContent: sub }),
+    isIOS() && !standalone() ? h("div", { className: "tip", textContent: "Спершу додай таймер на екран: «Поділитися» → «На початковий екран», і відкривай з іконки. Записи, зроблені тут у Safari, в іконку самі не перейдуть." }) : null,
+    h("div", { className: "row" }, h("div", { className: "cap grow", textContent: "РОБОТИ" }), btn("Налаштувати", () => openView(settings), "mini")),
+    chips(st.sel, pickJob),
+    h("div", { className: "row even" }, ...main),
+    h("div", { className: "msg dim small center", role: "status", textContent: note }),
+    h("div", { className: "row" }, h("div", { className: "cap grow", textContent: "ЗМІНИ" }), btn("+ Додати вручну", () => openView(() => form(null)), "mini")),
+    list,
+    h("div", { className: "foot" }, btn("Порахувати години", () => openView(reportView), "mid tint")));
+}
+
+function pickJob(id) { if (id === st.sel) return; st.sel = id; save(); say(""); home(); }
+function startShift() {
+  const now = nowMin();
+  if (cur()) return home();
+  const busy = clash(now, now + 1);
+  if (busy) say(busy); else commit(() => st.shifts.push(newShift(now, st.sel)), "Зміну почато о " + timeStr(now));
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  home();
+}
+function toggleBreak() {
+  const c = cur(), now = nowMin();
+  if (!c) return home();
+  if (c.pause_from < 0) commit(() => beginBreak(c, now), "Смачного!");
+  else commit(() => endBreak(c, now), "Знову до роботи, " + timeStr(now));
+  home();
+}
+function askFinish() { ask(`Закінчити зміну о ${timeStr(nowMin())}?`, "Закінчити", finishShift); }
+function finishShift() {
+  const c = cur(), now = nowMin();
+  if (!c) return home();
+  const busy = clash(c.start, now, c);
+  if (busy) say(busy + " Виправ запис.", true); else commit(() => finish(c, now), "Зміну записано");
+  home();
+}
+
+// ---------- Форма зміни ----------
+function check(old, job, date, from, to, pause) {
+  const now = nowMin(), bad = error => ({ error }), day = parseDate(date), t1 = parseTime(from), t2 = parseTime(to);
+  if (day < 0) return bad("Вибери дату.");
+  if (t1 < 0) return bad("Вкажи початок.");
+  const start = day + t1;
+  let end = -1;
+  if (t2 < 0) { if (!old || old.end >= 0) return bad("Вкажи кінець."); }
+  else {
+    if (t1 === t2) return bad("Початок і кінець однакові.");
+    end = day + t2 + (t2 < t1 ? DAY : 0); // нічна зміна через північ
+  }
+  if (start > now || end > now) return bad("Цей час ще не настав. Перевір дату й години.");
+  if (!/^\d*$/.test(pause.trim())) return bad("Обід вкажи в хвилинах, наприклад 30.");
+  const mins = Number(pause.trim() || 0);
+  if (mins > 0 && mins >= (end >= 0 ? end : now) - start) return bad("Обід довший за саму зміну.");
+  const busy = clash(start, end, old);
+  if (busy) return bad(busy);
+  const s = newShift(start, job);
+  s.end = end; s.pause = mins;
+  if (old) {
+    // Точний час обіду лишаємо, тільки якщо він досі вміщається в зміну
+    if (mins === old.pause && old.breaks.every(b => b[0] >= start && (end < 0 || b[1] <= end))) s.breaks = structuredClone(old.breaks);
+    if (old.pause_from >= 0) {
+      if (end >= 0) return bad("Спершу натисни «Кінець обіду» на головному екрані.");
+      if (start + mins > old.pause_from) return bad("Початок або обід не сходяться з поточним обідом.");
+      s.pause_from = old.pause_from;
+    }
+  }
+  return { error: "", shift: s };
+}
+function form(old) {
+  let job = old ? old.job : st.sel, touched = !!old;
+  const inp = (type, value, extra) => h("input", { type, value, ...extra });
+  const date = inp("date", iso(old ? old.start : nowMin()), { ariaLabel: "Дата" }), from = inp("time", old ? timeStr(old.start) : "", { ariaLabel: "Початок" });
+  const to = inp("time", old && old.end >= 0 ? timeStr(old.end) : "", { ariaLabel: "Кінець" }), pause = inp("text", String(old ? old.pause : 0), { inputMode: "numeric", ariaLabel: "Обід у хвилинах" });
+  const info = h("div", { className: "dim", style: "min-height:48px" }), jobsBox = h("div");
+  const ok = btn("Зберегти", () => {
+    const r = check(old, job, date.value, from.value, to.value, pause.value);
+    if (r.error) { info.textContent = r.error; return; }
+    if (commit(() => { if (old) st.shifts[st.shifts.indexOf(old)] = r.shift; else st.shifts.push(r.shift); st.sel = job; }, `Збережено в «${jobOf(job).name}»`)) closeView();
+    else { info.textContent = note; info.className = "warn"; ok.disabled = true; }
+  }, "mid tint");
+  const update = () => {
+    const r = check(old, job, date.value, from.value, to.value, pause.value);
+    ok.disabled = !!r.error;
+    let text = r.error, warn = !!r.error && touched;
+    if (!r.error) {
+      const s = r.shift, w = hours(worked(s, nowMin()));
+      text = "Відпрацьовано: " + w + (s.end >= 0 && dayOf(s.end) !== dayOf(s.start) ? ". Кінець наступного дня, через північ." : "");
+      if (s.end - s.start > 960) { text = `Виходить ${w}. Точно правильний час?`; warn = true; }
+    }
+    info.textContent = text;
+    info.className = warn ? "warn" : "dim";
+  };
+  const paint = () => jobsBox.replaceChildren(chips(job, id => { job = id; paint(); }));
+  const field = (label, input, less, more, step) => {
+    const b = (t, d) => { const x = btn(t, () => { touched = true; input.value = step(d); update(); }); x.ariaLabel = `${label} ${t}`; return x; };
+    input.oninput = input.onchange = () => { touched = true; update(); };
+    return h("div", { className: "field" }, h("span", { className: "dim", textContent: label }), b(less, -1), input, b(more, 1));
+  };
+  const stepTime = i => d => { const x = parseTime(i.value); return timeStr(x < 0 ? nowMin() : (x + d * 5 + DAY) % DAY); };
+  paint();
+  show(h("h1", { textContent: old ? "Редагувати зміну" : "Нова зміна" }), jobsBox,
+    field("Дата", date, "‹", "›", d => { const x = parseDate(date.value); return iso((x < 0 ? nowMin() : x) + d * DAY); }),
+    field("Початок", from, "−5", "+5", stepTime(from)),
+    field("Кінець", to, "−5", "+5", stepTime(to)),
+    field("Обід, хв", pause, "−5", "+5", d => String(Math.max(0, (parseInt(pause.value) || 0) + d * 5))),
+    info, ok, btn("Назад", closeView),
+    old ? btn("Видалити зміну", () => ask("Видалити цю зміну назавжди?", "Видалити", () => {
+      if (commit(() => { st.shifts = st.shifts.filter(s => s !== old); }, "Зміну видалено")) closeView();
+      else { info.textContent = note; info.className = "warn"; ok.disabled = true; }
+    }), "danger") : null);
+  update();
+}
+
+// ---------- Налаштування: роботи й копія ----------
+function settings() {
+  const info = h("div", { className: "dim small center", role: "status", style: "min-height:22px" });
+  const file = h("input", { type: "file", accept: ".json,application/json,text/plain", hidden: true });
+  file.onchange = async () => {
+    const f = file.files[0];
+    file.value = "";
+    if (!f) return;
+    const d = decode(await f.text());
+    if (!d) { info.textContent = "Це не схоже на копію таймера. Нічого не змінено."; return; }
+    ask(`У копії змін: ${d.shifts.length}. Замінити нею те, що зараз (змін: ${st.shifts.length})?`, "Замінити", () => {
+      canSave = true;
+      commit(() => { st = d; }, "Відновлено з копії");
+      closeView();
+    });
+  };
+  show(h("h1", { textContent: "Налаштування" }), h("div", { className: "cap", textContent: "РОБОТИ" }),
+    h("div", { className: "dim small", textContent: "Натисни на роботу, щоб змінити назву чи колір." }),
+    ...st.jobs.map(j => { const b = btn(j.name, () => { view = () => jobForm(j); view(); }, "chip mid", j.color); b.style.textAlign = "left"; return b; }),
+    btn("+ Нова робота", () => { view = () => jobForm(null); view(); }, "tint"),
+    h("div", { className: "cap", style: "margin-top:12px", textContent: "РЕЗЕРВНА КОПІЯ" }),
+    h("div", { className: "dim small", textContent: "Записи лежать тільки в цьому телефоні. Збережи файл раз на місяць, наприклад у «Файли»." }),
+    btn("Зберегти копію", async () => {
+      const name = `timer-${iso(nowMin())}.json`, f = new File([JSON.stringify(st)], name, { type: "application/json" });
+      try {
+        if (navigator.canShare && navigator.canShare({ files: [f] })) await navigator.share({ files: [f] });
+        else {
+          const url = URL.createObjectURL(f);
+          h("a", { href: url, download: name }).click();
+          setTimeout(() => URL.revokeObjectURL(url), 10000);
+        }
+        info.textContent = "Копія готова";
+      } catch (e) { info.textContent = e.name === "AbortError" ? "" : "Не вдалося зберегти копію."; }
+    }),
+    btn("Відновити з копії", () => file.click()), file, info, btn("Назад", closeView));
+}
+function jobForm(j) {
+  const back = () => { view = settings; settings(); };
+  let color = j ? j.color : COLORS.find(c => !st.jobs.some(x => x.color === c)) || COLORS[0];
+  const name = h("input", { type: "text", value: j ? j.name : "", placeholder: "Назва, наприклад «Кафе»", maxLength: 24, ariaLabel: "Назва роботи" });
+  const err = h("div", { className: "warn small", style: "min-height:22px" }), row = h("div", { className: "row" });
+  const paint = () => row.replaceChildren(...COLORS.map((c, i) => { const b = btn("", () => { color = c; paint(); }, "sw" + (c === color ? " on" : ""), c); b.ariaLabel = "Колір " + (i + 1); return b; }));
+  paint();
+  show(h("h1", { textContent: j ? "Редагувати роботу" : "Нова робота" }), name, h("div", { className: "cap", textContent: "КОЛІР" }), row, err,
+    btn("Зберегти", () => {
+      const t = name.value.trim();
+      if (!t) return void (err.textContent = "Напиши назву.");
+      if (st.jobs.some(x => x !== j && x.name.toLowerCase() === t.toLowerCase())) return void (err.textContent = "Робота з такою назвою вже є.");
+      if (commit(() => { if (j) Object.assign(j, { name: t, color }); else st.jobs.push({ id: Math.max(...st.jobs.map(x => x.id)) + 1, name: t, color }); }, "Збережено")) back();
+      else err.textContent = note;
+    }, "mid tint"),
+    btn("Назад", back),
+    j ? btn("Видалити роботу", () => {
+      const n = st.shifts.filter(s => s.job === j.id).length;
+      if (st.jobs.length < 2) return void (err.textContent = "Це єдина робота. Її можна перейменувати.");
+      if (n) return void (err.textContent = `Тут є записані зміни (${n}). Спершу перенеси їх на іншу роботу або видали.`);
+      ask(`Видалити «${j.name}»?`, "Видалити", () => {
+        if (commit(() => { st.jobs = st.jobs.filter(x => x.id !== j.id); if (st.sel === j.id) st.sel = st.jobs[0].id; }, "Роботу видалено")) back();
+        else err.textContent = note;
+      });
+    }, "danger") : null);
+}
+
+// ---------- Звіт ----------
+function reportView() {
+  const now = nowMin();
+  let only = st.sel, full = true, text = "";
+  const box = h("div"), from = h("input", { type: "date", ariaLabel: "З дати" }), to = h("input", { type: "date", ariaLabel: "По дату" });
+  const total = h("div", { className: "total" }), info = h("div", { className: "dim small center", role: "status", style: "min-height:22px" }), pre = h("pre");
+  const calc = () => {
+    const a = parseDate(from.value), b = parseDate(to.value), ok = a >= 0 && b >= a;
+    copy.disabled = share.disabled = !ok;
+    if (!ok) { text = pre.textContent = ""; total.textContent = "—"; info.textContent = "Перевір дати."; return; }
+    const r = report(st.shifts, a, b, st.jobs, only);
+    text = pre.textContent = r.text;
+    total.textContent = hours(r.total);
+    info.textContent = r.open ? "Поточна зміна ще триває, її не враховано" : "";
+  };
+  const period = (a, b) => { from.value = iso(a); to.value = iso(b); calc(); };
+  const all = () => {
+    full = true;
+    const m = st.shifts.filter(s => only < 0 || s.job === only);
+    period(m.length ? m[0].start : now, m.length ? m[m.length - 1].start : now);
+  };
+  const month = k => () => { full = false; period(monthStart(now, k), monthStart(now, k + 1) - DAY); };
+  from.oninput = from.onchange = to.oninput = to.onchange = () => { full = false; calc(); };
+  const copy = btn("Скопіювати", async () => {
+    try { await navigator.clipboard.writeText(text); info.textContent = "Скопійовано, можна вставляти в повідомлення"; }
+    catch { getSelection().selectAllChildren(pre); info.textContent = "Текст виділено, натисни «Копіювати»"; }
+  }, "mid tint");
+  const share = btn("Надіслати", async () => {
+    try { await navigator.share({ text }); } catch (e) { if (e.name !== "AbortError") info.textContent = "Не вийшло. Спробуй «Скопіювати»."; }
+  }, "mid tint");
+  const paint = () => box.replaceChildren(chips(only, id => { only = id; paint(); full ? all() : calc(); }, true));
+  paint();
+  show(h("h1", { textContent: "Робочі години" }), box,
+    h("div", { className: "row even" }, btn("Цей місяць", month(0), "mini"), btn("Минулий", month(-1), "mini"), btn("Увесь час", all, "mini")),
+    h("div", { className: "field plain" }, h("span", { className: "dim", textContent: "З дати" }), from),
+    h("div", { className: "field plain" }, h("span", { className: "dim", textContent: "По дату" }), to),
+    total, info, pre,
+    h("div", { className: "foot" }, h("div", { className: "row even" }, copy, navigator.share ? share : null), btn("Назад", closeView)));
+  all();
+}
+
+// ---------- Запуск ----------
+if (history.state && history.state.page) history.replaceState(null, "");
+load();
+home();
+setInterval(() => { if (!view && !sheet && nowMin() !== shownMin) home(); }, 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !view && !sheet) home(); });
+// Відкрито у двох вкладках: підхоплюємо зміни з іншої
+addEventListener("storage", e => { if (e.key === KEY && canSave) { load(); if (view) closeView(); else { closeSheet(); home(); } } });
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>
